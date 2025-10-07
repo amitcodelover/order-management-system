@@ -1,0 +1,6 @@
+plugins {
+    id "org.gradle.toolchains.foojay-resolver-convention" version "0.8.0"
+}
+
+rootProject.name = 'spring-boot-3-microservices'
+include 'item-service', 'order-service', 'item-availability-service', 'analytics-service', 'api-gateway', 'auth-service'

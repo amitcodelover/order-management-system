@@ -70,34 +70,6 @@ services:
       KAFKA_CLUSTERS_BOOTSTRAPSERVERS: broker:29092
       #      KAFKA_CLUSTERS_SCHEMAREGISTRY: http://schema-registry:8081
       DYNAMIC_CONFIG_ENABLED: 'true'
-  keycloak-mysql:
-    container_name: keycloak-mysql
-    image: mysql:8
-    volumes:
-      - ./volume-data/mysql_keycloak_data:/var/lib/mysql
-    environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: keycloak
-      MYSQL_USER: keycloak
-      MYSQL_PASSWORD: password
-  keycloak:
-    container_name: keycloak
-    image: quay.io/keycloak/keycloak:24.0.1
-    command: [ "start-dev", "--import-realm" ]
-    environment:
-      DB_VENDOR: MYSQL
-      DB_ADDR: mysql
-      DB_DATABASE: keycloak
-      DB_USER: keycloak
-      DB_PASSWORD: password
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: admin
-    ports:
-      - "8181:8080"
-    volumes:
-      - ./docker/keycloak/realms/:/opt/keycloak/data/import/
-    depends_on:
-      - keycloak-mysql
   loki:
     image: grafana/loki:main
     container_name: loki
@@ -135,3 +107,80 @@ services:
       - GF_AUTH_DISABLE_LOGIN_FORM=true
     ports:
       - "3000:3000"
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    ports:
+      - "8083:8083"
+  item-service:
+    build:
+      context: .
+      dockerfile: item-service/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://root:password@mongodb:27017/item-service?authSource=admin
+    depends_on:
+      - mongodb
+  order-service:
+    build:
+      context: .
+      dockerfile: order-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/order_service
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=broker:29092
+      - SPRING_KAFKA_PRODUCER_PROPERTIES_SCHEMA_REGISTRY_URL=http://schema-registry:8081
+      - ITEM_AVAILABILITY_SERVICE_URL=http://item-availability-service:8082
+    depends_on:
+      - mysql
+      - broker
+      - schema-registry
+      - item-availability-service
+      - analytics-service
+  item-availability-service:
+    build:
+      context: .
+      dockerfile: item-availability-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/item_availability_service
+    depends_on:
+      - mysql
+  analytics-service:
+    build:
+      context: .
+      dockerfile: analytics-service/Dockerfile
+    ports:
+      - "8084:8084"
+    environment:
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=broker:29092
+      - SPRING_KAFKA_CONSUMER_PROPERTIES_SCHEMA_REGISTRY_URL=http://schema-registry:8081
+    depends_on:
+      - broker
+      - schema-registry
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    ports:
+      - "9000:9000"
+    environment:
+      - AUTH_SERVICE_URL=http://auth-service:8083
+      - PRODUCT_SERVICE_URL=http://product-service:8080
+      - ORDER_SERVICE_URL=http://order-service:8081
+      - ITEM_AVAILABILITY_SERVICE_URL=http://item-availability-service:8082
+    depends_on:
+      - auth-service
+      - item-service
+      - order-service
+      - item-availability-service
+      - analytics-service
+#  frontend:
+#    build:
+#      context: ./frontend
+#    ports:
+#      - "4200:80"
